@@ -1,0 +1,7 @@
+# Secretos y estado local: nunca al repo
+.env.keys
+*.log
+*.pid
+config.yaml.bak-*
+.venv/
+__pycache__/

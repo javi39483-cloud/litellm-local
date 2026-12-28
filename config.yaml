@@ -1,0 +1,79 @@
+# LiteLLM local (puerto 4000) — en paralelo a FreeLLMAPI (3002), no lo toca.
+# Grupo "auto": rutas gratuitas; el Router reintenta/cambia de modelo cuando
+# una falla (429/5xx/timeout) y pone el despliegue en cooldown.
+# NOTA keyless: OVH va con el proveedor NATIVO ovhcloud (sin clave, sin
+# cabecera Authorization: con Bearer devuelve 403). Kilo va via el shim
+# local :4001 (openai/ exige api_key en cliente; el shim la descarta porque
+# el gateway anonimo de Kilo rechaza cualquier Bearer con 401).
+model_list:
+  # --- OVH AI Endpoints (nativo ovhcloud, keyless) ---
+  - model_name: auto
+    litellm_params:
+      model: ovhcloud/Qwen3.8-27B
+      timeout: 90
+  - model_name: auto
+    litellm_params:
+      model: ovhcloud/Qwen3.6-27B
+      timeout: 90
+  # --- Kilo Gateway :free (via shim :4001, keyless) ---
+  - model_name: auto
+    litellm_params:
+      model: openai/nvidia/nemotron-3-ultra-550b-a55b:free
+      api_base: http://127.0.0.1:4001/v1
+      api_key: shim-dummy
+      timeout: 120
+  - model_name: auto
+    litellm_params:
+      model: openai/nvidia/nemotron-3.5-lightning:free
+      api_base: http://127.0.0.1:4001/v1
+      api_key: shim-dummy
+      timeout: 120
+  - model_name: auto
+    litellm_params:
+      model: openai/openrouter/free
+      api_base: http://127.0.0.1:4001/v1
+      api_key: shim-dummy
+      timeout: 120
+
+  # Grupo rapido: OVH anonimo rechaza prompts >1000 caracteres (una sesion de
+  # OpenCode manda decenas de miles), asi que OVH va order 2 y el primero es
+  # Kilo lightning (order 1, contexto largo). OVH solo se usa si Kilo falla.
+  - model_name: auto-fast
+    litellm_params:
+      model: openai/nvidia/nemotron-3.5-lightning:free
+      api_base: http://127.0.0.1:4001/v1
+      api_key: shim-dummy
+      timeout: 120
+      order: 1
+  - model_name: auto-fast
+    litellm_params:
+      model: ovhcloud/Qwen3.8-27B
+      timeout: 90
+      order: 2
+  - model_name: auto-fast
+    litellm_params:
+      model: ovhcloud/Qwen3.6-27B
+      timeout: 90
+      order: 2
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false
+  cache: true   # cache exacta en memoria: misma peticion = misma respuesta, 0 tokens extra
+  cache_params:
+    type: local
+
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 3
+  timeout: 180
+  allowed_fails: 2
+  cooldown_time: 30
+  # Ante un 429/error de OVH, probar otro despliegue del grupo antes de rendirse
+  enable_weighted_failover: true
+  # Sin esto, un 429 de OVH en auto-fast muere en cooldown ("No fallback was attempted")
+  fallbacks:
+    - auto-fast: ["auto"]
